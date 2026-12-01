@@ -58,6 +58,14 @@ func StartAdapterServer(t *testing.T, client *http.Client, port int) chan struct
 
 	stop := make(chan struct{})
 
+	// server.New starts a file watcher (one inotify instance) that is only released when stop is
+	// closed. Release it, and the gRPC server, when the test ends to avoid exhausting the
+	// per-user inotify instance limit across the suite.
+	t.Cleanup(func() {
+		close(stop)
+		s.Stop()
+	})
+
 	adapterServer := server.New(stop)
 
 	// Setup to record-replay AWS sdk
