@@ -4,7 +4,7 @@
 # upstream debian:trixie-slim.
 
 ARG GOLANG_IMAGE=golang:1.27-trixie
-ARG RUNTIME_IMAGE=ghcr.io/sgnl-ai/debian:trixie-debian13-fips-r3
+ARG RUNTIME_IMAGE=ghcr.io/sgnl-ai/debian:trixie-debian13-fips-r5
 ARG DB2_CLI_VERSION=v12.1.2
 
 # ---------------------------------------------------------------------------
