@@ -58,6 +58,14 @@ func StartAdapterServer(t *testing.T, client *http.Client, port int) chan struct
 
 	stop := make(chan struct{})
 
+	// server.New starts a file watcher (one inotify instance) that is only released when stop is
+	// closed. Release it, and the gRPC server, when the test ends to avoid exhausting the
+	// per-user inotify instance limit across the suite.
+	t.Cleanup(func() {
+		close(stop)
+		s.Stop()
+	})
+
 	adapterServer := server.New(stop)
 
 	// Setup to record-replay AWS sdk
@@ -120,6 +128,9 @@ func GetNewAdapterClient(t *testing.T, port int) (api_adapter_v1.AdapterClient, 
 
 	opts := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		// The server is started in a goroutine, so the first RPC can race its listener. Wait for the
+		// connection to become ready instead of failing fast with "connection refused".
+		grpc.WithDefaultCallOptions(grpc.WaitForReady(true)),
 	}
 
 	dialCtx, dialCancel := context.WithTimeout(context.Background(), 10*time.Second)
