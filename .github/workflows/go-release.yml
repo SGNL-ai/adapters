@@ -41,13 +41,6 @@ jobs:
         run: echo "sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
         shell: bash
 
-      # Pull an already existing image
-      - name: Pull main image
-        id: pull-main-image
-        run: |
-          echo "Pulling image: ${{ env.REGISTRY }}/${{ env.REPO_LC }}:main-${{ steps.short-sha.outputs.sha }}"
-          docker pull ${{ env.REGISTRY }}/${{ env.REPO_LC }}:main-${{ steps.short-sha.outputs.sha }}
-
       - name: Extract metadata (tags, labels) for sgnl-ai/adapters 🏷️
         id: meta
         uses: docker/metadata-action@030e881283bb7a6894de51c315a6bfe6a94e05cf # v6.0.0
@@ -58,15 +51,22 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
 
-      # Tag and push the image on release
+      # Copy the multi-platform manifest list inside the registry. `docker pull` + `docker tag` +
+      # `docker push` would publish only the runner's platform and drop linux/arm64.
       - name: Tag and push the image on release
         id: tag-push-image
+        env:
+          SOURCE_IMAGE: ${{ env.REGISTRY }}/${{ env.REPO_LC }}:main-${{ steps.short-sha.outputs.sha }}
+          NEW_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          echo "Old tag: ${{ env.REGISTRY }}/${{ env.REPO_LC }}:main-${{ steps.short-sha.outputs.sha }}"
-          echo "New tag: ${{ steps.meta.outputs.tags }}"
-          docker tag ${{ env.REGISTRY }}/${{ env.REPO_LC }}:main-${{ steps.short-sha.outputs.sha }} ${{ steps.meta.outputs.tags }}
-          echo "Pushing new image: ${{ steps.meta.outputs.tags }}"
-          docker push ${{ steps.meta.outputs.tags }}
+          echo "Old tag: $SOURCE_IMAGE"
+          echo "New tag: $NEW_TAGS"
+          tag_args=()
+          while read -r tag; do
+            [ -n "$tag" ] && tag_args+=(--tag "$tag")
+          done <<< "$NEW_TAGS"
+          docker buildx imagetools create "${tag_args[@]}" "$SOURCE_IMAGE"
+          docker buildx imagetools inspect "${tag_args[1]}"
 
   pull-tag-push-db2:
     runs-on: ubuntu-latest
