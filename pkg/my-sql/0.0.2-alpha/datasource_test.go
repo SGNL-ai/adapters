@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/go-sql-driver/mysql"
 	"github.com/google/go-cmp/cmp"
 	framework "github.com/sgnl-ai/adapter-framework"
 	api_adapter_v1 "github.com/sgnl-ai/adapter-framework/api/adapter/v1"
@@ -32,7 +33,7 @@ type mockSQLClient struct {
 	proxyErr     error
 	proxyRespErr string
 	proxyResp    string
-	mockConnect  func(string) (*sql.DB, error)
+	mockConnect  func(*mysql.Config) (*sql.DB, error)
 	mockQuery    func(*sql.DB, string, ...any) (*sql.Rows, error)
 	mockProxy    func(context.Context, *grpc_proxy_v1.ProxyRequestMessage,
 	) (*grpc_proxy_v1.Response, error)
@@ -47,13 +48,13 @@ func (c *mockSQLClient) IsProxied() bool {
 	return false
 }
 
-func (c *mockSQLClient) Connect(name string) (*sql.DB, error) {
+func (c *mockSQLClient) Connect(cfg *mysql.Config) (*sql.DB, error) {
 	if c.connectErr != nil {
 		return nil, c.connectErr
 	}
 
 	if c.mockConnect != nil {
-		return c.mockConnect(name)
+		return c.mockConnect(cfg)
 	}
 
 	if c.mockDB != nil {

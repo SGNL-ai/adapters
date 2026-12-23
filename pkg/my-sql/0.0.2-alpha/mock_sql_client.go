@@ -9,9 +9,9 @@ import (
 	"errors"
 	"math"
 	"regexp"
-	"strings"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/go-sql-driver/mysql"
 	grpc_proxy_v1 "github.com/sgnl-ai/adapter-framework/pkg/grpc_proxy/v1"
 )
 
@@ -24,15 +24,15 @@ func NewMockSQLClient() *MockSQLClient {
 }
 
 const (
-	TestDatasourceForConnectFailure = "test_connect_failure"
+	TestDatasourceForConnectFailure = "test.connect.failure"
 )
 
 func (c *MockSQLClient) IsProxied() bool {
 	return false
 }
 
-func (c *MockSQLClient) Connect(datasourceName string) (*sql.DB, error) {
-	if strings.Contains(datasourceName, TestDatasourceForConnectFailure) {
+func (c *MockSQLClient) Connect(cfg *mysql.Config) (*sql.DB, error) {
+	if cfg.DBName == TestDatasourceForConnectFailure {
 		return nil, errors.New("failed to connect to mock sql service")
 	}
 

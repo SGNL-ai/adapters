@@ -52,10 +52,9 @@ type Request struct {
 	UniqueAttributeExternalID string `json:"uniqueAttributeExternalID"`
 }
 
-// DatasourceName returns the driver DSN. It is built with mysql.Config rather than string
-// formatting, and only fixed, safe driver options are set. Callers must have run
-// SimpleSQLValidation first so that no field can smuggle in driver parameters.
-func (r *Request) DatasourceName() string {
+// DriverConfig returns the driver connection config. It is passed to the driver as a
+// struct, never as a DSN string, so no field value can be parsed as a driver option.
+func (r *Request) DriverConfig() *mysql.Config {
 	cfg := mysql.NewConfig()
 	cfg.User = r.Username
 	cfg.Passwd = r.Password
@@ -68,19 +67,12 @@ func (r *Request) DatasourceName() string {
 	cfg.MultiStatements = false
 	cfg.InterpolateParams = false
 
-	return cfg.FormatDSN()
+	return cfg
 }
 
 // SimpleSQLValidation performs simple validation on specific fields to prevent SQL Ingestion attacks,
 // since we can't use table names or column names in prepared queries which leaves us vulnerable.
 func (r *Request) SimpleSQLValidation() *framework.Error {
-	if !validation.IsValidSQLIdentifier(r.Database) {
-		return &framework.Error{
-			Message: "SQL database name validation failed: unsupported characters found or length is not in range 1-128.",
-			Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_CONFIG,
-		}
-	}
-
 	if !validation.IsValidHostPort(r.BaseURL) {
 		return &framework.Error{
 			Message: "SQL datasource address validation failed: must be a hostname or IP address with an optional port.",

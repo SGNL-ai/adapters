@@ -3,9 +3,11 @@
 package mysql
 
 import (
-	framework "github.com/sgnl-ai/adapter-framework"
-	"strings"
+	"context"
 	"testing"
+
+	framework "github.com/sgnl-ai/adapter-framework"
+	"github.com/stretchr/testify/require"
 )
 
 func validRequest() *Request {
@@ -15,20 +17,7 @@ func validRequest() *Request {
 	}
 }
 
-func TestSimpleSQLValidationRejectsDSNInjection(t *testing.T) {
-	for _, db := range []string{
-		"x?allowAllFiles=true",
-		"y@tcp(rogue:3306)/x?allowAllFiles=true",
-		"x/y", "x y", "x;y", "",
-	} {
-		r := validRequest()
-		r.Database = db
-
-		if err := r.SimpleSQLValidation(); err == nil {
-			t.Errorf("database %q: expected validation error", db)
-		}
-	}
-
+func TestSimpleSQLValidationRejectsInvalidAddress(t *testing.T) {
 	for _, addr := range []string{
 		"h/x?allowAllFiles=true", "h:3306)/x?a=b", "h)/x", "h:99999", "h:abc", "", "a b", "h@tcp(rogue",
 	} {
@@ -52,19 +41,31 @@ func TestSimpleSQLValidationAcceptsValidTargets(t *testing.T) {
 	}
 }
 
-func TestDatasourceNameDisablesDangerousOptions(t *testing.T) {
-	dsn := validRequest().DatasourceName()
+// Values that would inject driver options into a DSN string must stay in their own
+// fields, because the config is passed to the driver as a struct.
+func TestDriverConfigKeepsInjectedValuesInTheirFields(t *testing.T) {
+	r := validRequest()
+	r.Username = "u:x@tcp(rogue:3306)/y?allowAllFiles=true#"
+	r.Password = "p@tcp(rogue:3306)/x?allowAllFiles=true"
+	r.Database = "x?allowAllFiles=true&multiStatements=true"
 
-	for _, bad := range []string{"allowAllFiles=true", "multiStatements=true", "allowCleartextPasswords=true"} {
-		if strings.Contains(dsn, bad) {
-			t.Errorf("dsn %q contains %s", dsn, bad)
-		}
-	}
+	cfg := r.DriverConfig()
+
+	require.Equal(t, r.Username, cfg.User)
+	require.Equal(t, r.Password, cfg.Passwd)
+	require.Equal(t, r.Database, cfg.DBName)
+	require.Equal(t, "tcp", cfg.Net)
+	require.Equal(t, "db.example.com:3306", cfg.Addr)
+	require.False(t, cfg.AllowAllFiles)
+	require.False(t, cfg.AllowCleartextPasswords)
+	require.False(t, cfg.AllowFallbackToPlaintext)
+	require.False(t, cfg.MultiStatements)
+	require.False(t, cfg.InterpolateParams)
 }
 
-func TestConfigValidateRejectsInvalidDatabase(t *testing.T) {
-	c := &Config{Database: "x?allowAllFiles=true"}
-	if err := c.Validate(nil); err == nil { //nolint:staticcheck
-		t.Error("expected error")
+func TestConfigValidateAcceptsDatabaseNamesWithDotsAndHyphens(t *testing.T) {
+	for _, db := range []string{"my-db", "app.prod"} {
+		c := &Config{Database: db}
+		require.NoError(t, c.Validate(context.Background()), db)
 	}
 }
