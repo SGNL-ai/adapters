@@ -14,7 +14,11 @@ import (
 
 type fingerprintFakeConn struct{ closed bool }
 
-func (f *fingerprintFakeConn) Close() error { f.closed = true; return nil }
+func (f *fingerprintFakeConn) Close() error {
+	f.closed = true
+
+	return nil
+}
 
 func baseIdentityRequest() *Request {
 	return &Request{
