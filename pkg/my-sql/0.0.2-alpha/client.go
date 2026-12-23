@@ -4,21 +4,16 @@ package mysql
 
 import (
 	"context"
-	"net"
 	"regexp"
-	"strconv"
-	"strings"
 
 	"github.com/go-sql-driver/mysql"
 	framework "github.com/sgnl-ai/adapter-framework"
 	api_adapter_v1 "github.com/sgnl-ai/adapter-framework/api/adapter/v1"
 	"github.com/sgnl-ai/adapters/pkg/condexpr"
+	"github.com/sgnl-ai/adapters/pkg/validation"
 )
 
 var validSQLIdentifier = regexp.MustCompile(`^[a-zA-Z0-9$_]{1,128}$`)
-
-// validHostname matches a DNS name or IPv4 address, or a bracketed IPv6 literal.
-var validHostname = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9._-]{0,253}[a-zA-Z0-9])?|\[[0-9a-fA-F:.]+\])$`)
 
 type Client interface {
 	GetPage(ctx context.Context, request *Request) (*Response, *framework.Error)
@@ -76,36 +71,17 @@ func (r *Request) DatasourceName() string {
 	return cfg.FormatDSN()
 }
 
-// validateAddress ensures the address is a plain host or host:port.
-func validateAddress(address string) bool {
-	host := address
-
-	if h, port, err := net.SplitHostPort(address); err == nil {
-		p, err := strconv.Atoi(port)
-		if err != nil || p < 1 || p > 65535 {
-			return false
-		}
-
-		host = h
-		if strings.Contains(address, "[") {
-			host = "[" + h + "]"
-		}
-	}
-
-	return len(host) <= 255 && validHostname.MatchString(host)
-}
-
 // SimpleSQLValidation performs simple validation on specific fields to prevent SQL Ingestion attacks,
 // since we can't use table names or column names in prepared queries which leaves us vulnerable.
 func (r *Request) SimpleSQLValidation() *framework.Error {
-	if !validSQLIdentifier.MatchString(r.Database) {
+	if !validation.IsValidSQLIdentifier(r.Database) {
 		return &framework.Error{
 			Message: "SQL database name validation failed: unsupported characters found or length is not in range 1-128.",
 			Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_CONFIG,
 		}
 	}
 
-	if !validateAddress(r.BaseURL) {
+	if !validation.IsValidHostPort(r.BaseURL) {
 		return &framework.Error{
 			Message: "SQL datasource address validation failed: must be a hostname or IP address with an optional port.",
 			Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_CONFIG,

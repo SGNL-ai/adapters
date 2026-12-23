@@ -8,6 +8,7 @@ import (
 
 	"github.com/sgnl-ai/adapters/pkg/condexpr"
 	"github.com/sgnl-ai/adapters/pkg/config"
+	"github.com/sgnl-ai/adapters/pkg/validation"
 )
 
 // Config is the configuration passed in each GetPage calls to the adapter.
@@ -67,7 +68,7 @@ func (c *Config) Validate(_ context.Context) error {
 		return errors.New("request contains no config")
 	case c.Database == "":
 		return errors.New("database is not set")
-	case !validSQLIdentifier.MatchString(c.Database):
+	case !validation.IsValidSQLIdentifier(c.Database):
 		return errors.New("database name contains unsupported characters or length is not in range 1-128")
 	default:
 		return nil
