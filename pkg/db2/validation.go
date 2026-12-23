@@ -7,6 +7,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"unicode"
 
 	framework "github.com/sgnl-ai/adapter-framework"
 	api_adapter_v1 "github.com/sgnl-ai/adapter-framework/api/adapter/v1"
@@ -106,6 +107,10 @@ func (r *Request) Validate() *framework.Error {
 			Message: "DB2 auth is invalid: username and password are required.",
 			Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_AUTH,
 		}
+	}
+
+	if err := validateNoConnStringDelimiters(r); err != nil {
+		return err
 	}
 
 	if r.BaseURL == "" {
@@ -243,4 +248,30 @@ func hasUniqueAttribute(attributes []*framework.AttributeConfig) bool {
 	}
 
 	return false
+}
+
+// validateNoConnStringDelimiters rejects ';', '=' (except in the password) and control characters in the
+// values interpolated into the semicolon-delimited DB2 connection string, so they cannot inject
+// extra keywords and bypass the connectionProperties allow-list.
+func validateNoConnStringDelimiters(r *Request) *framework.Error {
+	check := func(name, v string, forbidden string) *framework.Error {
+		if strings.ContainsAny(v, forbidden) || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			return &framework.Error{
+				Message: fmt.Sprintf("DB2 config is invalid: %s contains unsupported characters.", name),
+				Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_CONFIG,
+			}
+		}
+
+		return nil
+	}
+
+	for _, f := range []struct{ name, value string }{
+		{"address", r.BaseURL}, {"database", r.Database}, {"username", r.Username},
+	} {
+		if err := check(f.name, f.value, ";="); err != nil {
+			return err
+		}
+	}
+
+	return check("password", r.Password, ";")
 }

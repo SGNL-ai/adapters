@@ -221,6 +221,8 @@ func TestGivenRequestWithConnectorCtxAndWithoutProxyWhenGetPageRequestedThenSQLR
 
 	// Act
 	resp, err := ds.GetPage(ctx, &Request{
+		BaseURL:  "localhost:3306",
+		Database: "sgnl",
 		EntityConfig: framework.EntityConfig{
 			ExternalId: "users",
 		},

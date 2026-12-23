@@ -4,15 +4,21 @@ package mysql
 
 import (
 	"context"
-	"fmt"
+	"net"
 	"regexp"
+	"strconv"
+	"strings"
 
+	"github.com/go-sql-driver/mysql"
 	framework "github.com/sgnl-ai/adapter-framework"
 	api_adapter_v1 "github.com/sgnl-ai/adapter-framework/api/adapter/v1"
 	"github.com/sgnl-ai/adapters/pkg/condexpr"
 )
 
 var validSQLIdentifier = regexp.MustCompile(`^[a-zA-Z0-9$_]{1,128}$`)
+
+// validHostname matches a DNS name or IPv4 address, or a bracketed IPv6 literal.
+var validHostname = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9._-]{0,253}[a-zA-Z0-9])?|\[[0-9a-fA-F:.]+\])$`)
 
 type Client interface {
 	GetPage(ctx context.Context, request *Request) (*Response, *framework.Error)
@@ -51,16 +57,61 @@ type Request struct {
 	UniqueAttributeExternalID string `json:"uniqueAttributeExternalID"`
 }
 
-// DatasourceName to connect to.
+// DatasourceName returns the driver DSN. It is built with mysql.Config rather than string
+// formatting, and only fixed, safe driver options are set. Callers must have run
+// SimpleSQLValidation first so that no field can smuggle in driver parameters.
 func (r *Request) DatasourceName() string {
-	return fmt.Sprintf("%s:%s@tcp(%s)/%s",
-		r.Username, r.Password, r.BaseURL, r.Database,
-	)
+	cfg := mysql.NewConfig()
+	cfg.User = r.Username
+	cfg.Passwd = r.Password
+	cfg.Net = "tcp"
+	cfg.Addr = r.BaseURL
+	cfg.DBName = r.Database
+	cfg.AllowAllFiles = false
+	cfg.AllowCleartextPasswords = false
+	cfg.AllowFallbackToPlaintext = false
+	cfg.MultiStatements = false
+	cfg.InterpolateParams = false
+
+	return cfg.FormatDSN()
+}
+
+// validateAddress ensures the address is a plain host or host:port.
+func validateAddress(address string) bool {
+	host := address
+
+	if h, port, err := net.SplitHostPort(address); err == nil {
+		p, err := strconv.Atoi(port)
+		if err != nil || p < 1 || p > 65535 {
+			return false
+		}
+
+		host = h
+		if strings.Contains(address, "[") {
+			host = "[" + h + "]"
+		}
+	}
+
+	return len(host) <= 255 && validHostname.MatchString(host)
 }
 
 // SimpleSQLValidation performs simple validation on specific fields to prevent SQL Ingestion attacks,
 // since we can't use table names or column names in prepared queries which leaves us vulnerable.
 func (r *Request) SimpleSQLValidation() *framework.Error {
+	if !validSQLIdentifier.MatchString(r.Database) {
+		return &framework.Error{
+			Message: "SQL database name validation failed: unsupported characters found or length is not in range 1-128.",
+			Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_CONFIG,
+		}
+	}
+
+	if !validateAddress(r.BaseURL) {
+		return &framework.Error{
+			Message: "SQL datasource address validation failed: must be a hostname or IP address with an optional port.",
+			Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_CONFIG,
+		}
+	}
+
 	if valid := validSQLIdentifier.MatchString(r.EntityConfig.ExternalId); !valid {
 		return &framework.Error{
 			Message: "SQL table name validation failed: unsupported characters found or length is not in range 1-128.",

@@ -25,7 +25,7 @@ func NewMockSQLClient() *MockSQLClient {
 }
 
 const (
-	TestDatasourceForConnectFailure = "test.connect.failure"
+	TestDatasourceForConnectFailure = "test_connect_failure"
 )
 
 func (c *MockSQLClient) IsProxied() bool {
