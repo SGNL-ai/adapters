@@ -9,7 +9,29 @@ import (
 	"crypto/tls"
 
 	ldap_v3 "github.com/go-ldap/ldap/v3"
+	"github.com/sgnl-ai/adapters/pkg/ldap/internal/sessionkey"
 )
+
+// identityOf maps a request to the connection identity that scopes pooled sessions.
+func identityOf(request *Request) sessionkey.Identity {
+	return sessionkey.Identity{
+		Address:          request.BaseURL,
+		BindDN:           request.BindDN,
+		BindPassword:     request.BindPassword,
+		CertificateChain: request.CertificateChain,
+		IsLDAPS:          request.IsLDAPS,
+	}
+}
+
+// identityFingerprint returns the identity fingerprint for a request.
+func identityFingerprint(request *Request) string {
+	return sessionkey.Fingerprint(identityOf(request))
+}
+
+// sessionKey builds the pool key for a request and paging cookie.
+func sessionKey(request *Request, cookie []byte) string {
+	return sessionkey.Key(identityOf(request), cookie)
+}
 
 type Session struct {
 	conn     interface{ Close() error }
