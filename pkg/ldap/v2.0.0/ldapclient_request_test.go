@@ -4,6 +4,7 @@ package ldap
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,70 +165,70 @@ func (s *ldapClientRequestTestSuite) Test_GivenPagedSequence_WhenMultiplePages_T
 	s.Assert().Equal(1, pool.UniqueSessionCount(), "should have exactly 1 unique session after all pages")
 }
 
-// TestSessionKey verifies the sessionKey function generates correct keys.
+// TestSessionKey verifies the sessionKey function generates correct, identity-scoped keys.
 func TestSessionKey(t *testing.T) {
-	tests := []struct {
-		name     string
-		address  string
-		cookie   []byte
-		expected string
-	}{
-		{
-			name:     "no cookie",
-			address:  "ldap://server.com",
-			cookie:   nil,
-			expected: "ldap://server.com|",
-		},
-		{
-			name:     "empty cookie",
-			address:  "ldap://server.com",
-			cookie:   []byte{},
-			expected: "ldap://server.com|",
-		},
-		{
-			name:     "with cookie",
-			address:  "ldap://server.com",
-			cookie:   []byte{0x01, 0x02, 0x03},
-			expected: "ldap://server.com|AQID",
-		},
-		{
-			name:     "ldaps address",
-			address:  "ldaps://secure.server.com:636",
-			cookie:   []byte("test-cookie"),
-			expected: "ldaps://secure.server.com:636|dGVzdC1jb29raWU=",
-		},
-	}
+	req := &Request{BaseURL: "ldap://server.com"}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := sessionKey(tt.address, tt.cookie)
-			require.Equal(t, tt.expected, result)
-		})
-	}
+	t.Run("no cookie ends with pipe", func(t *testing.T) {
+		require.True(t, strings.HasSuffix(sessionKey(req, nil), "|"))
+		require.Equal(t, sessionKey(req, nil), sessionKey(req, []byte{}))
+	})
+
+	t.Run("cookie is base64 after pipe", func(t *testing.T) {
+		parts := splitKey(sessionKey(req, []byte{0x01, 0x02, 0x03}))
+		require.Len(t, parts, 2)
+		require.Equal(t, "AQID", parts[1])
+	})
 }
 
 // TestSessionKey_NonCookieVsCookieKey verifies the distinction between
 // keys ending with "|" (non-cookie) and keys with data after "|" (cookie).
 func TestSessionKey_NonCookieVsCookieKey(t *testing.T) {
-	t.Run("NonCookieKeyEndsWithPipe", func(t *testing.T) {
-		// Arrange & Act
-		key := sessionKey("ldap://server.com", nil)
+	req := &Request{BaseURL: "ldap://server.com"}
 
-		// Assert
-		assert.Equal(t, "ldap://server.com|", key)
-		assert.True(t, len(key) > 0 && key[len(key)-1] == '|',
-			"non-cookie key should end with |")
+	key := sessionKey(req, nil)
+	assert.True(t, strings.HasSuffix(key, "|"), "non-cookie key should end with |")
+
+	parts := splitKey(sessionKey(req, []byte("cookie-data")))
+	assert.Len(t, parts, 2)
+	assert.NotEmpty(t, parts[1], "cookie key should have data after |")
+}
+
+// TestSessionKey_TenantIsolation verifies that any difference in connection identity
+// yields a different key, even with identical address and empty cookie.
+func TestSessionKey_TenantIsolation(t *testing.T) {
+	base := Request{
+		BaseURL: "ldap://server.com",
+		ConnectionParams: ConnectionParams{
+			BindDN: "cn=a", BindPassword: "pw", CertificateChain: "chain",
+		},
+	}
+
+	mutate := map[string]func(r *Request){
+		"bind DN":     func(r *Request) { r.BindDN = "cn=b" },
+		"password":    func(r *Request) { r.BindPassword = "other" },
+		"cert chain":  func(r *Request) { r.CertificateChain = "other" },
+		"address":     func(r *Request) { r.BaseURL = "ldap://other.com" },
+		"ldaps":       func(r *Request) { r.IsLDAPS = true },
+		"field shift": func(r *Request) { r.BindDN, r.BindPassword = "cn=apw", "" },
+	}
+
+	orig := base
+	for name, fn := range mutate {
+		t.Run(name, func(t *testing.T) {
+			r := base
+			fn(&r)
+			require.NotEqual(t, sessionKey(&orig, nil), sessionKey(&r, nil))
+		})
+	}
+
+	t.Run("identical identity shares key", func(t *testing.T) {
+		r := base
+		require.Equal(t, sessionKey(&orig, nil), sessionKey(&r, nil))
 	})
 
-	t.Run("CookieKeyHasDataAfterPipe", func(t *testing.T) {
-		// Arrange & Act
-		key := sessionKey("ldap://server.com", []byte("cookie-data"))
-
-		// Assert
-		assert.Contains(t, key, "|")
-		parts := splitKey(key)
-		assert.Equal(t, 2, len(parts))
-		assert.NotEmpty(t, parts[1], "cookie key should have data after |")
+	t.Run("password not present in key", func(t *testing.T) {
+		require.NotContains(t, sessionKey(&orig, nil), "pw")
 	})
 }
 

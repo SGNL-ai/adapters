@@ -9,10 +9,33 @@ import (
 	"crypto/tls"
 
 	ldap_v3 "github.com/go-ldap/ldap/v3"
+	"github.com/sgnl-ai/adapters/pkg/ldap/internal/sessionkey"
 )
+
+// identityOf maps a request to the connection identity that scopes pooled sessions.
+func identityOf(request *Request) sessionkey.Identity {
+	return sessionkey.Identity{
+		Address:          request.BaseURL,
+		BindDN:           request.BindDN,
+		BindPassword:     request.BindPassword,
+		CertificateChain: request.CertificateChain,
+		IsLDAPS:          request.IsLDAPS,
+	}
+}
+
+// identityFingerprint returns the identity fingerprint for a request.
+func identityFingerprint(request *Request) string {
+	return sessionkey.Fingerprint(identityOf(request))
+}
+
+// sessionKey builds the pool key for a request and paging cookie.
+func sessionKey(request *Request, cookie []byte) string {
+	return sessionkey.Key(identityOf(request), cookie)
+}
 
 type Session struct {
 	conn     interface{ Close() error }
+	boundID  string // identity fingerprint the connection was bound with
 	lastUsed time.Time
 	mu       sync.Mutex
 }
@@ -21,9 +44,18 @@ func (s *Session) GetOrCreateConn(
 	address string,
 	tlsConfig *tls.Config,
 	bindDN, bindPassword string,
+	identity string,
 ) (*ldap_v3.Conn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Defense in depth: never hand out a connection bound under a different identity,
+	// even if a pool key were ever built incorrectly.
+	if c, ok := s.conn.(*ldap_v3.Conn); ok && c != nil && s.boundID != identity {
+		c.Close()
+
+		s.conn = nil
+	}
 
 	if c, ok := s.conn.(*ldap_v3.Conn); ok && c != nil {
 		// Health check: WhoAmI
@@ -55,6 +87,7 @@ func (s *Session) GetOrCreateConn(
 	}
 
 	s.conn = conn
+	s.boundID = identity
 	s.lastUsed = time.Now()
 
 	return conn, nil
@@ -165,6 +198,6 @@ func (sp *SessionPool) SessionCount() int {
 
 // Example usage:
 //   pool := NewSessionPool(10 * time.Minute)
-//   key := sessionKey(address, cookie)
+//   key := sessionKey(request, cookie)
 //   session, found := pool.Get(key)
 //   ...
