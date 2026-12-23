@@ -15,6 +15,7 @@ type Session struct {
 	conn     interface{ Close() error }
 	currKey  string    // currently active session key
 	newKey   string    // new session key (used during pagination)
+	boundID  string    // identity fingerprint the connection was bound with
 	lastUsed time.Time // timestamp of last access to manage TTL-based cleanup
 	mu       sync.Mutex
 }
@@ -28,9 +29,18 @@ func (s *Session) GetOrCreateConn(
 	address string,
 	tlsConfig *tls.Config,
 	bindDN, bindPassword string,
+	identity string,
 ) (*ldap_v3.Conn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Defense in depth: never hand out a connection bound under a different identity,
+	// even if a pool key were ever built incorrectly.
+	if c, ok := s.conn.(*ldap_v3.Conn); ok && c != nil && s.boundID != identity {
+		c.Close()
+
+		s.conn = nil
+	}
 
 	if c, ok := s.conn.(*ldap_v3.Conn); ok && c != nil {
 		// Health check: WhoAmI
@@ -62,6 +72,7 @@ func (s *Session) GetOrCreateConn(
 	}
 
 	s.conn = conn
+	s.boundID = identity
 	s.lastUsed = time.Now()
 
 	return conn, nil
@@ -314,6 +325,6 @@ func (sp *SessionPool) UniqueSessionCount() int {
 
 // Example usage:
 //   pool := NewSessionPool(10 * time.Minute)
-//   key := sessionKey(address, cookie)
+//   key := sessionKey(request, cookie)
 //   session, found := pool.Get(key)
 //   ...

@@ -233,8 +233,7 @@ func (c *ldapClient) Request(ctx context.Context, request *Request) (*Response, 
 		}
 	}
 
-	address := request.BaseURL
-	key := sessionKey(address, cookie)
+	key := sessionKey(request, cookie)
 
 	session, found := c.sessionPool.Get(key)
 	if !found {
@@ -242,7 +241,9 @@ func (c *ldapClient) Request(ctx context.Context, request *Request) (*Response, 
 		c.sessionPool.Set(key, session)
 	}
 
-	conn, err := session.GetOrCreateConn(request.BaseURL, tlsConfig, request.BindDN, request.BindPassword)
+	conn, err := session.GetOrCreateConn(
+		request.BaseURL, tlsConfig, request.BindDN, request.BindPassword, identityFingerprint(request),
+	)
 	if err != nil {
 		if ldapErr, ok := err.(*ldap_v3.Error); ok && ldapErr.ResultCode == 49 {
 			return nil, &framework.Error{
@@ -353,7 +354,7 @@ func (c *ldapClient) Request(ctx context.Context, request *Request) (*Response, 
 
 	if len(nextCookie) > 0 {
 		// Move the session to the new cookie key: remove old key, add new key (without closing conn)
-		nextKey := sessionKey(address, nextCookie)
+		nextKey := sessionKey(request, nextCookie)
 		c.sessionPool.UpdateKey(key, nextKey)
 	} else {
 		// Paging done, cleanup
@@ -987,10 +988,4 @@ func DecodePageInfo(cursor *string) (*PageInfo, *framework.Error) {
 	}
 
 	return &pageInfo, nil
-}
-
-func sessionKey(address string, cookie []byte) string {
-	cookieStr := base64.StdEncoding.EncodeToString(cookie)
-
-	return address + "|" + cookieStr
 }
