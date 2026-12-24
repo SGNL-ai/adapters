@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	grpc_proxy_v1 "github.com/sgnl-ai/adapter-framework/pkg/grpc_proxy/v1"
 )
 
@@ -18,7 +19,7 @@ type SQLColumnTypes map[string]string
 type SQLClient interface {
 	IsProxied() bool
 	Proxy(ctx context.Context, req *grpc_proxy_v1.ProxyRequestMessage) (*grpc_proxy_v1.Response, error)
-	Connect(dataSourceName string) (*sql.DB, error)
+	Connect(cfg *mysql.Config) (*sql.DB, error)
 	Query(db *sql.DB, query string, args ...any) (*sql.Rows, error)
 }
 
@@ -47,12 +48,13 @@ func (c *defaultSQLClient) IsProxied() bool {
 // should be called just once.
 //
 // This must be called before calling Query, else that function call will fail.
-func (c *defaultSQLClient) Connect(dataSourceName string) (*sql.DB, error) {
-	db, err := sql.Open("mysql", dataSourceName)
+func (c *defaultSQLClient) Connect(cfg *mysql.Config) (*sql.DB, error) {
+	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
 		return nil, err
 	}
 
+	db := sql.OpenDB(connector)
 	db.SetConnMaxLifetime(1 * time.Minute)
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(10)

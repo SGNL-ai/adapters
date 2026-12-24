@@ -189,7 +189,7 @@ func (d *Datasource) Request(ctx context.Context, request *Request) (*Response, 
 		return nil, err
 	}
 
-	if err := d.Client.Connect(request.DatasourceName()); err != nil {
+	if err := d.Client.Connect(request.DriverConfig()); err != nil {
 		logger.Error("Failed to connect to datasource",
 			fields.SGNLEventTypeError(),
 			zap.Error(err),

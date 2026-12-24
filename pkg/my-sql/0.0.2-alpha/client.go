@@ -4,12 +4,13 @@ package mysql
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 
+	"github.com/go-sql-driver/mysql"
 	framework "github.com/sgnl-ai/adapter-framework"
 	api_adapter_v1 "github.com/sgnl-ai/adapter-framework/api/adapter/v1"
 	"github.com/sgnl-ai/adapters/pkg/condexpr"
+	"github.com/sgnl-ai/adapters/pkg/validation"
 )
 
 var validSQLIdentifier = regexp.MustCompile(`^[a-zA-Z0-9$_]{1,128}$`)
@@ -51,16 +52,34 @@ type Request struct {
 	UniqueAttributeExternalID string `json:"uniqueAttributeExternalID"`
 }
 
-// DatasourceName to connect to.
-func (r *Request) DatasourceName() string {
-	return fmt.Sprintf("%s:%s@tcp(%s)/%s",
-		r.Username, r.Password, r.BaseURL, r.Database,
-	)
+// DriverConfig returns the driver connection config. It is passed to the driver as a
+// struct, never as a DSN string, so no field value can be parsed as a driver option.
+func (r *Request) DriverConfig() *mysql.Config {
+	cfg := mysql.NewConfig()
+	cfg.User = r.Username
+	cfg.Passwd = r.Password
+	cfg.Net = "tcp"
+	cfg.Addr = r.BaseURL
+	cfg.DBName = r.Database
+	cfg.AllowAllFiles = false
+	cfg.AllowCleartextPasswords = false
+	cfg.AllowFallbackToPlaintext = false
+	cfg.MultiStatements = false
+	cfg.InterpolateParams = false
+
+	return cfg
 }
 
 // SimpleSQLValidation performs simple validation on specific fields to prevent SQL Ingestion attacks,
 // since we can't use table names or column names in prepared queries which leaves us vulnerable.
 func (r *Request) SimpleSQLValidation() *framework.Error {
+	if !validation.IsValidHostPort(r.BaseURL) {
+		return &framework.Error{
+			Message: "SQL datasource address validation failed: must be a hostname or IP address with an optional port.",
+			Code:    api_adapter_v1.ErrorCode_ERROR_CODE_INVALID_DATASOURCE_CONFIG,
+		}
+	}
+
 	if valid := validSQLIdentifier.MatchString(r.EntityConfig.ExternalId); !valid {
 		return &framework.Error{
 			Message: "SQL table name validation failed: unsupported characters found or length is not in range 1-128.",
