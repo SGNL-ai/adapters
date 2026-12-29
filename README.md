@@ -43,11 +43,15 @@ chmod +x adapters
 ## Run
 
 **Note:**
-The adapter server requires an auth token on startup to initialize successfully. This is provided by the environment variable `AUTH_TOKENS_PATH`. The file must contain a JSON array of strings representing auth tokens. For example:
+The adapter server requires an auth token on startup to initialize successfully. This is provided by the environment variable `AUTH_TOKENS_PATH`. The file must contain a JSON array of strings, where each string is the hex-encoded SHA-256 digest of an auth token, prefixed with `sha256:`. For example:
 
 ```json
-["this-is-an-auth-token"]
+["sha256:<digest of the auth token>"]
 ```
+
+To compute the digest of a token, run `printf '%s' "<token>" | sha256sum | cut -d' ' -f1` and prefix the 64-character output with `sha256:`. The token itself, not its digest, is what is sent in the `token` request metadata.
+
+Raw tokens in the file (for example, `["this-is-an-auth-token"]`) are still accepted, but are deprecated and support will be removed in a future release. The adapter logs a deprecation message when the file contains raw tokens.
 
 To run the adapter locally for development and testing purposes (ran from the root of this repo), execute:
 
@@ -80,7 +84,7 @@ By default, the adapter listens on port 8080. You can use Postman to send a gRPC
 
 3. Set the gRPC request URL to the adapter server (e.g., `http://localhost:8080`) and select the `GetPage` method from the dropdown
 
-4. In the **Metadata** tab, add a `token` key and set its value to one of the tokens in the `AUTH_TOKENS_PATH` file.
+4. In the **Metadata** tab, add a `token` key and set its value to one of the auth tokens whose digest is in the `AUTH_TOKENS_PATH` file. Use the token itself, not the `sha256:` entry.
 
 5. In the **Message** tab, enter the `GetPage` request following the schema defined in step 1.
 
